@@ -1,7 +1,9 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import { getUserByUsername } from '../utils/dynamodb.js';
+import { getUserByUsername, getUserByCognitoUsername } from '../utils/dynamodb.js';
+import { autenticarConCognito } from '../utils/cognitoAuth.js';
+import { resolverLogin } from '../services/loginUnificado.js';
 import { getJwtSecret } from '../utils/secrets.js';
 import { generateTokenId, registerToken, getServerStartTime } from '../utils/sessionManager.js';
 
@@ -52,37 +54,25 @@ router.post('/login', async (req, res) => {
 
     console.log(`🔐 Intento de login para: ${username}`);
 
-    // Buscar usuario en DynamoDB
-    const user = await getUserByUsername(username);
+    // Cuenta única: primero Cognito de producción; la contraseña propia de Beezy queda
+    // solo como respaldo de transición (se apaga con BEEZY_LOGIN_LOCAL=false).
+    const resultado = await resolverLogin(
+      { username, password },
+      {
+        cognito: autenticarConCognito,
+        getUser: getUserByUsername,
+        findByCognito: getUserByCognitoUsername,
+        compare: bcrypt.compare,
+        localHabilitado: process.env.BEEZY_LOGIN_LOCAL !== 'false',
+      }
+    );
 
-    if (!user) {
-      // Log para auditoría (no revelar si usuario existe)
-      console.warn(`⚠️ Intento de login fallido: ${username} (usuario no encontrado)`);
-      return res.status(401).json({
-        success: false,
-        error: 'Credenciales inválidas',
-      });
+    if (resultado.status !== 200) {
+      console.warn(`⚠️ Login rechazado para ${username}: ${resultado.error}`);
+      return res.status(resultado.status).json({ success: false, error: resultado.error });
     }
-
-    // Verificar que el usuario está activo
-    if (user.active === false) {
-      console.warn(`⚠️ Intento de login con usuario desactivado: ${username}`);
-      return res.status(403).json({
-        success: false,
-        error: 'Usuario desactivado. Contacte al administrador.',
-      });
-    }
-
-    // Verificar contraseña
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-
-    if (!isPasswordValid) {
-      console.warn(`⚠️ Contraseña incorrecta para: ${username}`);
-      return res.status(401).json({
-        success: false,
-        error: 'Credenciales inválidas',
-      });
-    }
+    const user = resultado.user;
+    console.log(`🔑 Login validado para ${username} vía ${resultado.via}`);
 
     // Obtener JWT_SECRET de Secrets Manager
     const secret = await getJwtSecret();
