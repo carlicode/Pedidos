@@ -1,5 +1,5 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, GetCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
 
 const client = new DynamoDBClient({
   region: process.env.AWS_REGION,
@@ -25,3 +25,16 @@ export async function getUserByUsername(username) {
   }
 }
 
+
+// Perfil de Beezy cuyo usuario de Cognito es otro (p. ej. ale ↔ alejandra).
+// La tabla tiene ~20 filas, el scan es barato y solo se usa cuando no hay coincidencia directa.
+export async function getUserByCognitoUsername(cognitoUsername) {
+  const result = await docClient.send(
+    new ScanCommand({
+      TableName: process.env.DYNAMODB_TABLE_NAME,
+      FilterExpression: "cognitoUsername = :u",
+      ExpressionAttributeValues: { ":u": cognitoUsername },
+    })
+  );
+  return result.Items?.[0] || null;
+}
