@@ -104,3 +104,10 @@ test('respaldo local: usuario inexistente o desactivado no entra', async () => {
   assert.equal((await resolverLogin({ username: 'nadie', password: 'x' }, mk({ estado: 'rechazado' }))).status, 401);
   assert.equal((await resolverLogin({ username: 'ana', password: 'clave' }, mk({ estado: 'rechazado' }))).status, 403);
 });
+
+test('respaldo local: perfil sin contraseña propia → credenciales inválidas, no revienta', async () => {
+  const deps = mk({ estado: 'rechazado' });
+  deps.getUser = async () => ({ username: 'nuevo', id: 40, role: 'admin', active: true });
+  const r = await resolverLogin({ username: 'nuevo', password: 'clave' }, deps);
+  assert.equal(r.status, 401);
+});

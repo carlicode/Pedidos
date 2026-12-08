@@ -49,6 +49,6 @@ export async function resolverLogin({ username, password }, deps) {
   const user = await getUser(username);
   if (!user) return CREDENCIALES;
   if (user.active === false) return DESACTIVADO;
-  if (!(await compare(password, user.password))) return CREDENCIALES;
+  if (!user.password || !(await compare(password, user.password))) return CREDENCIALES;
   return { status: 200, user, via: 'local' };
 }
